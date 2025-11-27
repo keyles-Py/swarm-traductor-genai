@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  mlflow-server:
+    image: ghcr.io/mlflow/mlflow:latest
+    container_name: mlflow-serv 
+    ports:
+      - "5000:5000"
+    deploy:
+      replicas: 1 
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.role == manager
+    
+    command: 
+      [
+        "mlflow", "server",
+        "--host", "0.0.0.0", 
+        "--port", "5000",
+        "--allowed-hosts", "*,mlflow-server,mlflow-server:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000",
+        "--cors-allowed-origins", "http://localhost:7860,http://localhost:5000",
+        "--backend-store-uri", "sqlite:////mlflow_data/mlflow.db", 
+        "--default-artifact-root", "file:////mlflow_data/artifacts"
+      ]
+    volumes:
+      - mlflow-db-data:/mlflow_data
+    networks:
+      - traductor-net
+
+  
+  app-traductor:
+    image: keylespy/app-traductor:v1.0
+    container_name: gradio-frontend 
+    ports:
+      - "7860:7860"
+    
+    depends_on: 
+      - mlflow-server
+    
+    deploy:
+      replicas: 2 
+      restart_policy:
+        condition: on-failure 
+        delay: 5s 
+      update_config:
+        parallelism: 1 
+        delay: 10s
+
+    environment:
+      gemini_api_key: ${gemini_api_key} 
+      MLFLOW_TRACKING_URI: http://mlflow-server:5000 
+
+    networks:
+      - traductor-net
+
+
+networks:
+  traductor-net:
+    driver: overlay 
+    driver_opts:
+      com.docker.network.enable_icc: "true"
+    
+volumes:
+  mlflow-db-data:
+    driver: local 
